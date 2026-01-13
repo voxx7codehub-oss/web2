@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mobile-Friendly Object Detector</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+<style>
+  body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #0b0b2b;
+    color: #e0e0ff;
+    text-align: center;
+  }
+  h1 {
+    margin-top: 20px;
+    font-size: 2em;
+    color: #00ff99;
+    text-shadow: 1px 1px #000;
+  }
+  video, canvas {
+    border: 5px solid #00ff99;
+    border-radius: 15px;
+    margin-top: 20px;
+    width: 90%;
+    max-width: 640px;
+    height: auto;
+    box-shadow: 0 0 20px #00ff99;
+  }
+  #prediction {
+    margin-top: 20px;
+    font-size: 1.5em;
+    font-weight: bold;
+    color: #ffff00;
+    text-shadow: 1px 1px #000;
+  }
+</style>
+</head>
+<body>
+
+<h1>📷 Real-Time Object Detector (Non-Human)</h1>
+
+<video id="webcam" autoplay playsinline></video>
+<canvas id="canvas"></canvas>
+<div id="prediction">Loading model...</div>
+
+<script>
+let model;
+const webcam = document.getElementById('webcam');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const predictionDiv = document.getElementById('prediction');
+
+// Initialize the model
+async function init() {
+  predictionDiv.innerText = "Loading Coco-SSD model...";
+  model = await cocoSsd.load();
+  predictionDiv.innerText = "Model Loaded!";
+
+  // Access webcam or rear camera on mobile
+  navigator.mediaDevices.getUserMedia({
+      video: {
+          facingMode: { exact: "environment" }, // try back camera first
+          width: { ideal: 640 },
+          height: { ideal: 480 }
+      },
+      audio: false
+  })
+  .then(stream => {
+      webcam.srcObject = stream;
+      webcam.onloadedmetadata = () => {
+          canvas.width = webcam.videoWidth;
+          canvas.height = webcam.videoHeight;
+          detectFrame();
+      };
+  })
+  .catch(err => {
+      // fallback to default camera if environment not available
+      navigator.mediaDevices.getUserMedia({video:true})
+      .then(stream => {
+          webcam.srcObject = stream;
+          webcam.onloadedmetadata = () => {
+              canvas.width = webcam.videoWidth;
+              canvas.height = webcam.videoHeight;
+              detectFrame();
+          };
+      })
+      .catch(err2 => alert("Error accessing camera: " + err2));
+  });
+}
+
+// Detection loop
+async function detectFrame() {
+  ctx.drawImage(webcam, 0, 0, canvas.width, canvas.height);
+  const predictions = await model.detect(canvas);
+
+  // Clear canvas and redraw video
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(webcam, 0, 0, canvas.width, canvas.height);
+
+  let detectedObjects = [];
+
+  predictions.forEach(pred => {
+      if(pred.class !== "person") { // ignore humans
+          detectedObjects.push(pred.class);
+
+          // Draw bounding box
+          ctx.strokeStyle = "#FF0000";
+          ctx.lineWidth = 3;
+          ctx.strokeRect(pred.bbox[0], pred.bbox[1], pred.bbox[2], pred.bbox[3]);
+
+          // Draw label and confidence
+          ctx.font = "18px Arial";
+          ctx.fillStyle = "#00FF00";
+          ctx.fillText(`${pred.class} (${(pred.score*100).toFixed(1)}%)`,
+                       pred.bbox[0], pred.bbox[1] > 20 ? pred.bbox[1]-5 : 20);
+      }
+  });
+
+  predictionDiv.innerText = detectedObjects.length > 0 ? 
+      "Detected: " + detectedObjects.join(", ") : "No objects detected";
+
+  requestAnimationFrame(detectFrame);
+}
+
+init();
+</script>
+
+</body>
+</html>
